@@ -10,7 +10,8 @@ import Foundation
 
 // MARK: - 마이페이지 화면(탭)의 데이터
 //       - profile: 프로필 카드·위치 공유·전체 알림에 표시할 내 유저 정보
-//         (수정은 화면에 먼저 반영하고, 저장에 실패하면 이전 값으로 되돌린 뒤 profileSaveFailure를 발행)
+//         (수정은 화면에 먼저 반영하고, 진행 중인 저장이 모두 끝나면 서버 값으로 맞춘다.
+//          그사이 실패가 있었으면 서버 값을 다시 읽어 맞춘 뒤 profileSaveFailure를 발행)
 //       - appointmentNotifications: 약속별 알림 화면에서 쓸 약속 목록
 //       - locationPermissionState: 위치 권한 상태를 표시용 타입으로 변환해 발행
 //         (실제 CoreLocation 접근은 Data 계층이 담당하며, ObserveLocationPermissionUseCase를 통해 전달받음)
@@ -34,8 +35,15 @@ final class MyPageViewModel {
     private let observeLiveActivityPermissionUseCase: ObserveLiveActivityPermissionUseCase
     private let signOutUseCase: SignOutUseCase
 
-    /// 저장 요청마다 올라가는 번호 — 늦게 도착한 이전 요청의 결과가 최신 값을 덮어쓰지 않게 한다
+    /// 저장 요청마다 올라가는 번호 — 늦게 도착한 이전 요청의 응답이 더 최신 응답을 덮어쓰지 않게 한다
     private var latestProfileSaveID = 0
+    /// 서버에서 마지막으로 확인한 값과 그 값을 준 저장 요청 번호 (조회로 확인했으면 0)
+    private var confirmedProfile: MyPageProfile?
+    private var confirmedProfileSaveID = 0
+    /// 아직 끝나지 않은 저장 수 — 0이 될 때 화면을 서버 값으로 맞춘다
+    private var pendingProfileSaveCount = 0
+    /// 진행 중인 저장들 사이에서 마지막으로 난 실패 — 모두 끝난 뒤 한 번만 알린다
+    private var pendingProfileSaveFailure: ProfileSaveFailure?
 
     init(
         fetchMyUserUseCase: FetchMyUserUseCase,
@@ -75,11 +83,14 @@ final class MyPageViewModel {
 
 extension MyPageViewModel {
 
-    /// 실패해도 알럿 없이 이전 값을 유지한다
+    /// 실패해도 알럿 없이 이전 값을 유지한다. 저장이 진행 중이면 저장이 끝날 때 맞추므로 반영하지 않는다
     func loadProfile() {
         Task { @MainActor in
-            guard let user = try? await fetchMyUserUseCase.execute() else { return }
-            profile = MyPageProfile(user: user)
+            guard let user = try? await fetchMyUserUseCase.execute(),
+                  pendingProfileSaveCount == 0
+            else { return }
+            confirmedProfile = MyPageProfile(user: user)
+            profile = confirmedProfile
         }
     }
 
@@ -136,36 +147,64 @@ extension MyPageViewModel {
         }
     }
 
-    /// 바뀐 값을 먼저 화면에 반영하고 저장한다. 성공하면 저장된 값으로, 실패하면 이전 값으로 맞춘다
+    /// 바뀐 값을 먼저 화면에 반영하고 저장한다. 요청마다 되돌리지 않고, 진행 중인 저장이 모두 끝날 때 서버 값으로 맞춘다
+    /// — 앞선 저장이 끝나기 전에 다음 저장이 시작되면 그 시점의 화면 값은 서버 값이 아니기 때문이다
     private func save(
         _ newProfile: MyPageProfile,
         item: ProfileSaveFailure.Item,
         retry: @escaping () -> Void,
         update: @escaping () async throws -> User
     ) {
-        guard let previous = profile else { return }
+        guard profile != nil else { return }
 
         latestProfileSaveID += 1
         let saveID = latestProfileSaveID
+        pendingProfileSaveCount += 1
         profile = newProfile
 
         Task { @MainActor in
             do {
                 let user = try await update()
-                guard saveID == latestProfileSaveID else { return }
-                profile = MyPageProfile(user: user)
+                if saveID > confirmedProfileSaveID {
+                    confirmedProfileSaveID = saveID
+                    confirmedProfile = MyPageProfile(user: user)
+                }
             } catch {
-                guard saveID == latestProfileSaveID else { return }
-                profile = previous
                 let isNetworkError: Bool
                 if case AppError.network = error {
                     isNetworkError = true
                 } else {
                     isNetworkError = false
                 }
-                profileSaveFailure = ProfileSaveFailure(item: item, isNetworkError: isNetworkError, retry: retry)
+                pendingProfileSaveFailure = ProfileSaveFailure(item: item, isNetworkError: isNetworkError, retry: retry)
             }
+
+            pendingProfileSaveCount -= 1
+            guard pendingProfileSaveCount == 0 else { return }
+            await settleProfile()
         }
+    }
+
+    /// 진행 중인 저장이 모두 끝난 뒤 화면을 서버 값으로 맞춘다.
+    /// 실패가 있었으면 응답만으로는 서버 값을 알 수 없어(쓰기 성공 후 읽기 실패 등) 다시 읽고, 그것도 실패하면 마지막으로 확인한 값을 쓴다
+    @MainActor
+    private func settleProfile() async {
+        guard let failure = pendingProfileSaveFailure else {
+            profile = confirmedProfile
+            return
+        }
+        pendingProfileSaveFailure = nil
+
+        let saveIDBeforeFetch = latestProfileSaveID
+        let user = try? await fetchMyUserUseCase.execute()
+        // 다시 읽는 사이 새 저장이 시작됐으면 맞추는 일은 그 저장이 끝날 때로 넘긴다
+        if saveIDBeforeFetch == latestProfileSaveID {
+            if let user {
+                confirmedProfile = MyPageProfile(user: user)
+            }
+            profile = confirmedProfile
+        }
+        profileSaveFailure = failure
     }
 
 }
