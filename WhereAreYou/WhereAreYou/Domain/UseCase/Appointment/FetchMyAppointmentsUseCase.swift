@@ -16,7 +16,7 @@ final class FetchMyAppointmentsUseCase {
         self.repository = repository
     }
 
-    func execute(from: Date, to: Date?) async throws -> [Appointment] {
+    func execute(from: Date, to: Date?) async throws -> [AppointmentSummary] {
         try await repository.fetchMyAppointments(from: from, to: to)
     }
 

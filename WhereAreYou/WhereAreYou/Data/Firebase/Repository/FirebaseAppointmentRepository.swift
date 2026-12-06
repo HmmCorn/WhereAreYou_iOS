@@ -62,7 +62,7 @@ final class FirebaseAppointmentRepository: AppointmentRepository {
         }
     }
 
-    func fetchMyAppointments(from: Date, to: Date?) async throws -> [Appointment] {
+    func fetchMyAppointments(from: Date, to: Date?) async throws -> [AppointmentSummary] {
         guard let currentUserID = authRepository.currentUserID else {
             throw AppError.notAuthenticated
         }
@@ -76,14 +76,9 @@ final class FirebaseAppointmentRepository: AppointmentRepository {
 
         do {
             let snapshot = try await query.order(by: "dateTime").getDocuments()
-            let dtos = snapshot.documents.compactMap {
-                AppointmentDocumentDTO(id: $0.documentID, data: $0.data())
+            return snapshot.documents.compactMap {
+                AppointmentDocumentDTO(id: $0.documentID, data: $0.data())?.toSummary()
             }
-            // 약속마다 조회하지 않도록 참여자를 모아 한 번에 읽는다
-            let usersByID = try await userRepository.fetchUsers(userIDs: Set(dtos.flatMap(\.participantIDs)))
-            return dtos.map { $0.toDomain(usersByID: usersByID) }
-        } catch let error as AppError {
-            throw error
         } catch {
             throw FirebaseErrorMapper.map(error)
         }

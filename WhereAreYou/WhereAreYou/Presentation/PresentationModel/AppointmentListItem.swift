@@ -20,11 +20,11 @@ struct AppointmentListItem {
 
 extension AppointmentListItem {
 
-    init(appointment: Appointment, isNotificationEnabled: Bool) {
+    init(appointment: AppointmentSummary, isNotificationEnabled: Bool) {
         self.init(
             id: appointment.id,
             title: appointment.name,
-            participantCount: appointment.participants.count,
+            participantCount: appointment.participantCount,
             location: appointment.place.map { AppointmentLocation(place: $0) },
             date: appointment.dateTime,
             isNotificationEnabled: isNotificationEnabled

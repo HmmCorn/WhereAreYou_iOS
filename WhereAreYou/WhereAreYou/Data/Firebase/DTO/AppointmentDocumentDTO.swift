@@ -45,4 +45,15 @@ struct AppointmentDocumentDTO {
         )
     }
 
+    /// 목록용 요약 — 인원 수는 프로필 조회 없이 참여자 ID 수로 채운다
+    func toSummary() -> AppointmentSummary {
+        AppointmentSummary(
+            id: id,
+            name: name,
+            dateTime: dateTime,
+            place: place,
+            participantCount: participantIDs.count
+        )
+    }
+
 }
