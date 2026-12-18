@@ -31,4 +31,15 @@ extension AppointmentListItem {
         )
     }
 
+    func with(isNotificationEnabled: Bool) -> AppointmentListItem {
+        AppointmentListItem(
+            id: id,
+            title: title,
+            participantCount: participantCount,
+            location: location,
+            date: date,
+            isNotificationEnabled: isNotificationEnabled
+        )
+    }
+
 }

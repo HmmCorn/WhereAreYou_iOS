@@ -119,6 +119,14 @@ final class AppointmentListViewController: UIViewController {
                 }
             }
             .store(in: &cancellables)
+
+        viewModel.$notificationSaveFailure
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] failure in
+                self?.present(UIAlertController.appointmentNotificationSaveFailureAlert(failure), animated: true)
+            }
+            .store(in: &cancellables)
     }
 
     override func viewWillAppear(_ animated: Bool) {
