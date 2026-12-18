@@ -5,14 +5,17 @@
 //  Created by 김성훈 on 7/25/26.
 //
 
+import Combine
 import UIKit
 
 final class AppointmentNotificationListViewController: UIViewController {
 
     private static let cardSpacing: CGFloat = 16
 
-    private let fetchItems: () -> [AppointmentListItem]
+    private let items: AnyPublisher<[AppointmentListItem], Never>
+    private let savingIDs: AnyPublisher<Set<String>, Never>
     private let onToggle: (String) -> Void
+    private var cancellables = Set<AnyCancellable>()
 
     private let scrollView = UIScrollView()
 
@@ -33,14 +36,21 @@ final class AppointmentNotificationListViewController: UIViewController {
         return label
     }()
 
-    init(fetchItems: @escaping () -> [AppointmentListItem], onToggle: @escaping (String) -> Void) {
-        self.fetchItems = fetchItems
+    /// items는 저장 실패로 되돌아간 값도 다시 보내므로 바뀔 때마다 카드를 다시 그린다.
+    /// savingIDs에 있는 약속은 저장이 끝날 때까지 스위치를 비활성화한다
+    init(
+        items: AnyPublisher<[AppointmentListItem], Never>,
+        savingIDs: AnyPublisher<Set<String>, Never>,
+        onToggle: @escaping (String) -> Void
+    ) {
+        self.items = items
+        self.savingIDs = savingIDs
         self.onToggle = onToggle
         super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented — use init(fetchItems:onToggle:)")
+        fatalError("init(coder:) has not been implemented — use init(items:savingIDs:onToggle:)")
     }
 
     override func viewDidLoad() {
@@ -48,7 +58,7 @@ final class AppointmentNotificationListViewController: UIViewController {
         title = "약속별 알림"
         view.backgroundColor = .systemBackground
         setUpLayout()
-        reloadCards()
+        bindItems()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -82,9 +92,16 @@ final class AppointmentNotificationListViewController: UIViewController {
         ])
     }
 
-    private func reloadCards() {
-        let items = fetchItems()
+    private func bindItems() {
+        items.combineLatest(savingIDs)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] items, savingIDs in
+                self?.reloadCards(items: items, savingIDs: savingIDs)
+            }
+            .store(in: &cancellables)
+    }
 
+    private func reloadCards(items: [AppointmentListItem], savingIDs: Set<String>) {
         contentStack.arrangedSubviews.forEach {
             contentStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -93,14 +110,13 @@ final class AppointmentNotificationListViewController: UIViewController {
         emptyLabel.isHidden = !items.isEmpty
         scrollView.isHidden = items.isEmpty
 
-        items.forEach { addCard(for: $0) }
+        items.forEach { addCard(for: $0, isSaving: savingIDs.contains($0.id)) }
     }
 
-    private func addCard(for item: AppointmentListItem) {
-        let card = AppointmentNotificationCard(item: item)
+    private func addCard(for item: AppointmentListItem, isSaving: Bool) {
+        let card = AppointmentNotificationCard(item: item, isToggleEnabled: !isSaving)
         card.onNotificationToggle = { [weak self] _ in
             self?.onToggle(item.id)
-            self?.reloadCards()
         }
         contentStack.addArrangedSubview(card)
     }

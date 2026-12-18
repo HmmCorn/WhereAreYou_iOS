@@ -17,6 +17,11 @@ struct User: Hashable {
     let isNotificationEnabled: Bool
     let appointmentsNotification: [String: Bool]
 
+    /// 약속별 알림 설정 — 저장된 값이 없으면 켜진 것으로 본다
+    func isAppointmentNotificationEnabled(appointmentID: String) -> Bool {
+        appointmentsNotification[appointmentID] ?? true
+    }
+
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
     }

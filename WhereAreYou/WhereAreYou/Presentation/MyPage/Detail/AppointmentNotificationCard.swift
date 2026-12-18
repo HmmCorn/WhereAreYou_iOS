@@ -21,8 +21,10 @@ final class AppointmentNotificationCard: AppointmentCardBase {
         return toggle
     }()
 
-    init(item: AppointmentListItem) {
+    /// isToggleEnabled가 false면 스위치를 비활성화한다 (저장 중인 약속)
+    init(item: AppointmentListItem, isToggleEnabled: Bool) {
         notificationSwitch.isOn = item.isNotificationEnabled
+        notificationSwitch.isEnabled = isToggleEnabled
         super.init(
             participantCount: item.participantCount,
             placeText: item.location?.title ?? "미정",
@@ -37,7 +39,7 @@ final class AppointmentNotificationCard: AppointmentCardBase {
     }
 
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented — use init(item:)")
+        fatalError("init(coder:) has not been implemented — use init(item:isToggleEnabled:)")
     }
 
 }

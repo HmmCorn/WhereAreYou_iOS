@@ -13,6 +13,7 @@ import Foundation
 //         (수정은 화면에 먼저 반영하고, 진행 중인 저장이 모두 끝나면 서버 값으로 맞춘다.
 //          그사이 실패가 있었으면 서버 값을 다시 읽어 맞춘 뒤 profileSaveFailure를 발행)
 //       - appointmentNotifications: 약속별 알림 화면에서 쓸 약속 목록
+//         (바꾸면 화면에 먼저 반영하고 저장하며, 실패하면 되돌린 뒤 appointmentNotificationSaveFailure를 발행)
 //       - locationPermissionState: 위치 권한 상태를 표시용 타입으로 변환해 발행
 //         (실제 CoreLocation 접근은 Data 계층이 담당하며, ObserveLocationPermissionUseCase를 통해 전달받음)
 //       - liveActivityPermissionState: 실시간 현황 허용 상태를 표시용 타입으로 변환해 발행
@@ -24,6 +25,9 @@ final class MyPageViewModel {
     @Published private(set) var profileSaveFailure: ProfileSaveFailure?
 
     @Published private(set) var appointmentNotifications: [AppointmentListItem] = []
+    @Published private(set) var appointmentNotificationSaveFailure: SaveFailure?
+    /// 알림 저장 중인 약속 — 저장이 끝나기 전엔 다시 바꾸지 않고(화면은 스위치를 비활성화), 조회 결과로 덮어쓰지 않는다
+    @Published private(set) var savingNotificationIDs: Set<String> = []
     @Published private(set) var locationPermissionState: LocationPermissionState
     @Published private(set) var liveActivityPermissionState: LiveActivityPermissionState
     @Published private(set) var signOutResult: Result<Void, Error>?
@@ -31,6 +35,7 @@ final class MyPageViewModel {
     private let fetchMyUserUseCase: FetchMyUserUseCase
     private let updateMyUserUseCase: UpdateMyUserUseCase
     private let fetchMyAppointmentsUseCase: FetchMyAppointmentsUseCase
+    private let updateAppointmentNotificationUseCase: UpdateAppointmentNotificationUseCase
     private let observeLocationPermissionUseCase: ObserveLocationPermissionUseCase
     private let observeLiveActivityPermissionUseCase: ObserveLiveActivityPermissionUseCase
     private let signOutUseCase: SignOutUseCase
@@ -49,6 +54,7 @@ final class MyPageViewModel {
         fetchMyUserUseCase: FetchMyUserUseCase,
         updateMyUserUseCase: UpdateMyUserUseCase,
         fetchMyAppointmentsUseCase: FetchMyAppointmentsUseCase,
+        updateAppointmentNotificationUseCase: UpdateAppointmentNotificationUseCase,
         observeLocationPermissionUseCase: ObserveLocationPermissionUseCase,
         observeLiveActivityPermissionUseCase: ObserveLiveActivityPermissionUseCase,
         signOutUseCase: SignOutUseCase
@@ -56,6 +62,7 @@ final class MyPageViewModel {
         self.fetchMyUserUseCase = fetchMyUserUseCase
         self.updateMyUserUseCase = updateMyUserUseCase
         self.fetchMyAppointmentsUseCase = fetchMyAppointmentsUseCase
+        self.updateAppointmentNotificationUseCase = updateAppointmentNotificationUseCase
         self.observeLocationPermissionUseCase = observeLocationPermissionUseCase
         self.observeLiveActivityPermissionUseCase = observeLiveActivityPermissionUseCase
         self.signOutUseCase = signOutUseCase
@@ -83,15 +90,23 @@ final class MyPageViewModel {
 
 extension MyPageViewModel {
 
-    /// 실패해도 알럿 없이 이전 값을 유지한다. 저장이 진행 중이면 저장이 끝날 때 맞추므로 반영하지 않는다
-    func loadProfile() {
+    /// 내 유저 정보를 한 번 읽어 프로필과 약속별 알림에 함께 쓴다. 실패해도 알럿 없이 이전 값을 유지한다
+    func load() {
         Task { @MainActor in
-            guard let user = try? await fetchMyUserUseCase.execute(),
-                  pendingProfileSaveCount == 0
-            else { return }
-            confirmedProfile = MyPageProfile(user: user)
-            profile = confirmedProfile
+            async let appointments = try? fetchMyAppointmentsUseCase.execute(from: Date(), to: nil)
+            guard let user = try? await fetchMyUserUseCase.execute() else { return }
+            applyLoadedProfile(user)
+            if let appointments = await appointments {
+                applyLoadedAppointmentNotifications(appointments, user: user)
+            }
         }
+    }
+
+    /// 저장이 진행 중이면 저장이 끝날 때 맞추므로 반영하지 않는다
+    private func applyLoadedProfile(_ user: User) {
+        guard pendingProfileSaveCount == 0 else { return }
+        confirmedProfile = MyPageProfile(user: user)
+        profile = confirmedProfile
     }
 
     func saveProfile(nickname: String, profileImageName: String) {
@@ -170,13 +185,7 @@ extension MyPageViewModel {
                     confirmedProfile = MyPageProfile(user: user)
                 }
             } catch {
-                let isNetworkError: Bool
-                if case AppError.network = error {
-                    isNetworkError = true
-                } else {
-                    isNetworkError = false
-                }
-                pendingProfileSaveFailure = ProfileSaveFailure(item: item, isNetworkError: isNetworkError, retry: retry)
+                pendingProfileSaveFailure = ProfileSaveFailure(item: item, saveFailure: SaveFailure(error: error, retry: retry))
             }
 
             pendingProfileSaveCount -= 1
@@ -211,7 +220,7 @@ extension MyPageViewModel {
 
 // MARK: - 저장 실패
 
-/// 저장에 실패한 항목과 원인, 같은 값으로 다시 저장하는 동작 — 화면이 알럿 문구와 다시 시도 버튼을 만드는 데 쓴다
+/// 저장에 실패한 항목 — 화면이 항목으로 알럿 제목을 정하고, 원인과 다시 시도는 saveFailure로 공용 알럿에 넘긴다
 struct ProfileSaveFailure {
 
     enum Item {
@@ -221,8 +230,7 @@ struct ProfileSaveFailure {
     }
 
     let item: Item
-    let isNetworkError: Bool
-    let retry: () -> Void
+    let saveFailure: SaveFailure
 
 }
 
@@ -231,32 +239,40 @@ struct ProfileSaveFailure {
 extension MyPageViewModel {
 
     func toggleNotification(id: String) {
-        guard let index = appointmentNotifications.firstIndex(where: { $0.id == id }) else { return }
-        let item = appointmentNotifications[index]
-        appointmentNotifications[index] = AppointmentListItem(
-            id: item.id,
-            title: item.title,
-            participantCount: item.participantCount,
-            location: item.location,
-            date: item.date,
-            isNotificationEnabled: !item.isNotificationEnabled
-        )
-    }
+        guard let item = appointmentNotifications.first(where: { $0.id == id }),
+              savingNotificationIDs.insert(id).inserted
+        else { return }
+        let isEnabled = !item.isNotificationEnabled
+        setAppointmentNotification(isEnabled, id: id)
 
-    /// 알림 행의 개수 표시에만 쓰여 실패해도 알럿 없이 이전 목록을 유지한다
-    func loadAppointmentNotifications() {
         Task { @MainActor in
-            guard let appointments = try? await fetchMyAppointmentsUseCase.execute(from: Date(), to: nil) else {
-                return
-            }
-            // TODO: 약속 알림 연동 시 users.appointmentsNotification 값으로 교체
-            appointmentNotifications = appointments.map { appointment in
-                AppointmentListItem(
-                    appointment: appointment,
-                    isNotificationEnabled: appointmentNotifications.first { $0.id == appointment.id }?.isNotificationEnabled ?? true
-                )
+            defer { savingNotificationIDs.remove(id) }
+            do {
+                try await updateAppointmentNotificationUseCase.execute(appointmentID: id, isEnabled: isEnabled)
+            } catch {
+                setAppointmentNotification(!isEnabled, id: id)
+                appointmentNotificationSaveFailure = SaveFailure(error: error) { [weak self] in
+                    self?.toggleNotification(id: id)
+                }
             }
         }
+    }
+
+    private func applyLoadedAppointmentNotifications(_ appointments: [AppointmentSummary], user: User) {
+        appointmentNotifications = appointments.map { appointment in
+            let currentValue = appointmentNotifications.first { $0.id == appointment.id }?.isNotificationEnabled
+            return AppointmentListItem(
+                appointment: appointment,
+                isNotificationEnabled: savingNotificationIDs.contains(appointment.id)
+                    ? currentValue ?? true
+                    : user.isAppointmentNotificationEnabled(appointmentID: appointment.id)
+            )
+        }
+    }
+
+    private func setAppointmentNotification(_ isEnabled: Bool, id: String) {
+        guard let index = appointmentNotifications.firstIndex(where: { $0.id == id }) else { return }
+        appointmentNotifications[index] = appointmentNotifications[index].with(isNotificationEnabled: isEnabled)
     }
 
 }

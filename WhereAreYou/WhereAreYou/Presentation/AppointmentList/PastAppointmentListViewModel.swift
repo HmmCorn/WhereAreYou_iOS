@@ -17,16 +17,25 @@ final class PastAppointmentListViewModel {
 
     @Published private(set) var loadResult: Result<Void, Error>?
     @Published private(set) var leaveResult: Result<Void, Error>?
+    @Published private(set) var notificationSaveFailure: SaveFailure?
 
     private var leavingIDs: Set<String> = []
+    /// 알림 저장 중인 약속 — 저장이 끝나기 전엔 다시 바꾸지 않고, 조회 결과로 덮어쓰지 않는다
+    private var savingNotificationIDs: Set<String> = []
     private let fetchMyAppointmentsUseCase: FetchMyAppointmentsUseCase
+    private let fetchMyUserUseCase: FetchMyUserUseCase
+    private let updateAppointmentNotificationUseCase: UpdateAppointmentNotificationUseCase
     private let leaveAppointmentUseCase: LeaveAppointmentUseCase
 
     init(
         fetchMyAppointmentsUseCase: FetchMyAppointmentsUseCase,
+        fetchMyUserUseCase: FetchMyUserUseCase,
+        updateAppointmentNotificationUseCase: UpdateAppointmentNotificationUseCase,
         leaveAppointmentUseCase: LeaveAppointmentUseCase
     ) {
         self.fetchMyAppointmentsUseCase = fetchMyAppointmentsUseCase
+        self.fetchMyUserUseCase = fetchMyUserUseCase
+        self.updateAppointmentNotificationUseCase = updateAppointmentNotificationUseCase
         self.leaveAppointmentUseCase = leaveAppointmentUseCase
     }
 
@@ -34,15 +43,18 @@ final class PastAppointmentListViewModel {
         Task { @MainActor in
             do {
                 let now = Date()
-                let appointments = try await fetchMyAppointmentsUseCase.execute(
+                async let appointments = fetchMyAppointmentsUseCase.execute(
                     from: now.addingTimeInterval(-30 * 24 * 60 * 60),
                     to: now
                 )
-                // TODO: 약속 알림 연동 시 users.appointmentsNotification 값으로 교체
-                pastAppointments = appointments.reversed().map {
+                async let user = fetchMyUserUseCase.execute()
+                let (loadedAppointments, me) = try await (appointments, user)
+                pastAppointments = loadedAppointments.reversed().map { appointment in
                     AppointmentListItem(
-                        appointment: $0,
-                        isNotificationEnabled: item(id: $0.id)?.isNotificationEnabled ?? true
+                        appointment: appointment,
+                        isNotificationEnabled: savingNotificationIDs.contains(appointment.id)
+                            ? item(id: appointment.id)?.isNotificationEnabled ?? true
+                            : me.isAppointmentNotificationEnabled(appointmentID: appointment.id)
                     )
                 }
                 loadResult = .success(())
@@ -52,9 +64,23 @@ final class PastAppointmentListViewModel {
         }
     }
 
+    /// 화면에 먼저 반영하고 저장한다. 실패하면 되돌리고 notificationSaveFailure를 발행한다
     func toggleNotification(id: String) {
-        guard let index = pastAppointments.firstIndex(where: { $0.id == id }) else { return }
-        pastAppointments[index] = toggledNotification(of: pastAppointments[index])
+        guard let item = item(id: id), savingNotificationIDs.insert(id).inserted else { return }
+        let isEnabled = !item.isNotificationEnabled
+        setNotification(isEnabled, id: id)
+
+        Task { @MainActor in
+            defer { savingNotificationIDs.remove(id) }
+            do {
+                try await updateAppointmentNotificationUseCase.execute(appointmentID: id, isEnabled: isEnabled)
+            } catch {
+                setNotification(!isEnabled, id: id)
+                notificationSaveFailure = SaveFailure(error: error) { [weak self] in
+                    self?.toggleNotification(id: id)
+                }
+            }
+        }
     }
 
     func item(id: String) -> AppointmentListItem? {
@@ -83,15 +109,9 @@ final class PastAppointmentListViewModel {
         }
     }
 
-    private func toggledNotification(of item: AppointmentListItem) -> AppointmentListItem {
-        AppointmentListItem(
-            id: item.id,
-            title: item.title,
-            participantCount: item.participantCount,
-            location: item.location,
-            date: item.date,
-            isNotificationEnabled: !item.isNotificationEnabled
-        )
+    private func setNotification(_ isEnabled: Bool, id: String) {
+        guard let index = pastAppointments.firstIndex(where: { $0.id == id }) else { return }
+        pastAppointments[index] = pastAppointments[index].with(isNotificationEnabled: isEnabled)
     }
 
 }

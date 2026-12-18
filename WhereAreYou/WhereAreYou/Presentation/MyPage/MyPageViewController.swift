@@ -112,8 +112,7 @@ final class MyPageViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
-        viewModel.loadProfile()
-        viewModel.loadAppointmentNotifications()
+        viewModel.load()
     }
 
     private func setUpLayout() {
@@ -277,6 +276,19 @@ final class MyPageViewController: UIViewController {
             }
             .store(in: &cancellables)
 
+        // 약속별 알림 화면이 위에 있어도 보이도록 내비게이션 컨트롤러에서 띄운다
+        viewModel.$appointmentNotificationSaveFailure
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] failure in
+                guard let self else { return }
+                (navigationController ?? self).present(
+                    UIAlertController.appointmentNotificationSaveFailureAlert(failure),
+                    animated: true
+                )
+            }
+            .store(in: &cancellables)
+
         viewModel.$locationPermissionState
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
@@ -351,23 +363,14 @@ final class MyPageViewController: UIViewController {
         case .locationSharing: title = "위치 공유 설정이 바뀌지 않았어요"
         case .notification: title = "알림 설정이 바뀌지 않았어요"
         }
-        let message = failure.isNetworkError
-            ? "네트워크 연결을 확인한 뒤 다시 시도해 주세요."
-            : "잠시 후 다시 시도해 주세요."
-
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "취소", style: .cancel))
-        let retryAction = UIAlertAction(title: "다시 시도", style: .default) { _ in
-            failure.retry()
-        }
-        alert.addAction(retryAction)
-        alert.preferredAction = retryAction
+        let alert = UIAlertController.saveFailureAlert(title: title, failure: failure.saveFailure)
         (navigationController ?? self).present(alert, animated: true)
     }
 
     private func presentAppointmentNotificationList() {
         coordinator?.showAppointmentNotificationList(
-            fetchItems: { [weak self] in self?.viewModel.appointmentNotifications ?? [] },
+            items: viewModel.$appointmentNotifications.eraseToAnyPublisher(),
+            savingIDs: viewModel.$savingNotificationIDs.eraseToAnyPublisher(),
             onToggle: { [weak self] id in self?.viewModel.toggleNotification(id: id) }
         )
     }

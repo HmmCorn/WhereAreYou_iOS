@@ -137,6 +137,17 @@ final class FirestoreUserRepository: UserRepository {
         return try await fetchUser(userID: userID)
     }
 
+    func updateAppointmentNotification(userID: String, appointmentID: String, isEnabled: Bool) async throws {
+        do {
+            // 맵 전체가 아니라 해당 키만 바꿔 다른 약속의 설정을 덮어쓰지 않는다
+            try await db.collection("users").document(userID).updateData([
+                FieldPath(["appointmentsNotification", appointmentID]): isEnabled
+            ])
+        } catch {
+            throw FirebaseErrorMapper.map(error)
+        }
+    }
+
     private func fetchUsers(chunk: [String]) async throws -> [String: User] {
         let snapshot = try await db.collection("users")
             .whereField(FieldPath.documentID(), in: chunk)
