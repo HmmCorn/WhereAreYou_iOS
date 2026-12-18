@@ -112,8 +112,7 @@ final class MyPageViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
-        viewModel.loadProfile()
-        viewModel.loadAppointmentNotifications()
+        viewModel.load()
     }
 
     private func setUpLayout() {

@@ -90,15 +90,23 @@ final class MyPageViewModel {
 
 extension MyPageViewModel {
 
-    /// 실패해도 알럿 없이 이전 값을 유지한다. 저장이 진행 중이면 저장이 끝날 때 맞추므로 반영하지 않는다
-    func loadProfile() {
+    /// 내 유저 정보를 한 번 읽어 프로필과 약속별 알림에 함께 쓴다. 실패해도 알럿 없이 이전 값을 유지한다
+    func load() {
         Task { @MainActor in
-            guard let user = try? await fetchMyUserUseCase.execute(),
-                  pendingProfileSaveCount == 0
-            else { return }
-            confirmedProfile = MyPageProfile(user: user)
-            profile = confirmedProfile
+            async let appointments = try? fetchMyAppointmentsUseCase.execute(from: Date(), to: nil)
+            guard let user = try? await fetchMyUserUseCase.execute() else { return }
+            applyLoadedProfile(user)
+            if let appointments = await appointments {
+                applyLoadedAppointmentNotifications(appointments, user: user)
+            }
         }
+    }
+
+    /// 저장이 진행 중이면 저장이 끝날 때 맞추므로 반영하지 않는다
+    private func applyLoadedProfile(_ user: User) {
+        guard pendingProfileSaveCount == 0 else { return }
+        confirmedProfile = MyPageProfile(user: user)
+        profile = confirmedProfile
     }
 
     func saveProfile(nickname: String, profileImageName: String) {
@@ -253,22 +261,15 @@ extension MyPageViewModel {
         }
     }
 
-    /// 알림 행의 개수 표시에만 쓰여 실패해도 알럿 없이 이전 목록을 유지한다
-    func loadAppointmentNotifications() {
-        Task { @MainActor in
-            async let appointments = fetchMyAppointmentsUseCase.execute(from: Date(), to: nil)
-            async let user = fetchMyUserUseCase.execute()
-            guard let (loadedAppointments, me) = try? await (appointments, user) else { return }
-
-            appointmentNotifications = loadedAppointments.map { appointment in
-                let currentValue = appointmentNotifications.first { $0.id == appointment.id }?.isNotificationEnabled
-                return AppointmentListItem(
-                    appointment: appointment,
-                    isNotificationEnabled: savingNotificationIDs.contains(appointment.id)
-                        ? currentValue ?? true
-                        : me.isAppointmentNotificationEnabled(appointmentID: appointment.id)
-                )
-            }
+    private func applyLoadedAppointmentNotifications(_ appointments: [AppointmentSummary], user: User) {
+        appointmentNotifications = appointments.map { appointment in
+            let currentValue = appointmentNotifications.first { $0.id == appointment.id }?.isNotificationEnabled
+            return AppointmentListItem(
+                appointment: appointment,
+                isNotificationEnabled: savingNotificationIDs.contains(appointment.id)
+                    ? currentValue ?? true
+                    : user.isAppointmentNotificationEnabled(appointmentID: appointment.id)
+            )
         }
     }
 
