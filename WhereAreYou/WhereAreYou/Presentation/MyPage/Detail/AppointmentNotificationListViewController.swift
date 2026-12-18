@@ -114,8 +114,7 @@ final class AppointmentNotificationListViewController: UIViewController {
     }
 
     private func addCard(for item: AppointmentListItem, isSaving: Bool) {
-        let card = AppointmentNotificationCard(item: item)
-        card.isNotificationToggleEnabled = !isSaving
+        let card = AppointmentNotificationCard(item: item, isToggleEnabled: !isSaving)
         card.onNotificationToggle = { [weak self] _ in
             self?.onToggle(item.id)
         }
