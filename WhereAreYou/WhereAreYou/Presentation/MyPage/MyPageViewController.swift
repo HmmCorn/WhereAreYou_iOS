@@ -364,17 +364,7 @@ final class MyPageViewController: UIViewController {
         case .locationSharing: title = "위치 공유 설정이 바뀌지 않았어요"
         case .notification: title = "알림 설정이 바뀌지 않았어요"
         }
-        let message = failure.isNetworkError
-            ? "네트워크 연결을 확인한 뒤 다시 시도해 주세요."
-            : "잠시 후 다시 시도해 주세요."
-
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "취소", style: .cancel))
-        let retryAction = UIAlertAction(title: "다시 시도", style: .default) { _ in
-            failure.retry()
-        }
-        alert.addAction(retryAction)
-        alert.preferredAction = retryAction
+        let alert = UIAlertController.saveFailureAlert(title: title, failure: failure.saveFailure)
         (navigationController ?? self).present(alert, animated: true)
     }
 

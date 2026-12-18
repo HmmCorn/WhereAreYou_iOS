@@ -25,7 +25,7 @@ final class MyPageViewModel {
     @Published private(set) var profileSaveFailure: ProfileSaveFailure?
 
     @Published private(set) var appointmentNotifications: [AppointmentListItem] = []
-    @Published private(set) var appointmentNotificationSaveFailure: AppointmentNotificationSaveFailure?
+    @Published private(set) var appointmentNotificationSaveFailure: SaveFailure?
     @Published private(set) var locationPermissionState: LocationPermissionState
     @Published private(set) var liveActivityPermissionState: LiveActivityPermissionState
     @Published private(set) var signOutResult: Result<Void, Error>?
@@ -177,13 +177,7 @@ extension MyPageViewModel {
                     confirmedProfile = MyPageProfile(user: user)
                 }
             } catch {
-                let isNetworkError: Bool
-                if case AppError.network = error {
-                    isNetworkError = true
-                } else {
-                    isNetworkError = false
-                }
-                pendingProfileSaveFailure = ProfileSaveFailure(item: item, isNetworkError: isNetworkError, retry: retry)
+                pendingProfileSaveFailure = ProfileSaveFailure(item: item, saveFailure: SaveFailure(error: error, retry: retry))
             }
 
             pendingProfileSaveCount -= 1
@@ -218,7 +212,7 @@ extension MyPageViewModel {
 
 // MARK: - 저장 실패
 
-/// 저장에 실패한 항목과 원인, 같은 값으로 다시 저장하는 동작 — 화면이 알럿 문구와 다시 시도 버튼을 만드는 데 쓴다
+/// 저장에 실패한 항목 — 화면이 항목으로 알럿 제목을 정하고, 원인과 다시 시도는 saveFailure로 공용 알럿에 넘긴다
 struct ProfileSaveFailure {
 
     enum Item {
@@ -228,8 +222,7 @@ struct ProfileSaveFailure {
     }
 
     let item: Item
-    let isNetworkError: Bool
-    let retry: () -> Void
+    let saveFailure: SaveFailure
 
 }
 
@@ -253,7 +246,7 @@ extension MyPageViewModel {
                 try await updateAppointmentNotificationUseCase.execute(appointmentID: id, isEnabled: isEnabled)
             } catch {
                 setAppointmentNotification(!isEnabled, id: id)
-                appointmentNotificationSaveFailure = AppointmentNotificationSaveFailure(error: error) { [weak self] in
+                appointmentNotificationSaveFailure = SaveFailure(error: error) { [weak self] in
                     self?.toggleNotification(id: id)
                 }
             }

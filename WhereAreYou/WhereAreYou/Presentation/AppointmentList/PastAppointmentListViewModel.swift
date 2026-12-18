@@ -17,7 +17,7 @@ final class PastAppointmentListViewModel {
 
     @Published private(set) var loadResult: Result<Void, Error>?
     @Published private(set) var leaveResult: Result<Void, Error>?
-    @Published private(set) var notificationSaveFailure: AppointmentNotificationSaveFailure?
+    @Published private(set) var notificationSaveFailure: SaveFailure?
 
     private var leavingIDs: Set<String> = []
     /// 알림 저장 중인 약속 — 저장이 끝나기 전엔 다시 바꾸지 않고, 조회 결과로 덮어쓰지 않는다
@@ -76,7 +76,7 @@ final class PastAppointmentListViewModel {
                 try await updateAppointmentNotificationUseCase.execute(appointmentID: id, isEnabled: isEnabled)
             } catch {
                 setNotification(!isEnabled, id: id)
-                notificationSaveFailure = AppointmentNotificationSaveFailure(error: error) { [weak self] in
+                notificationSaveFailure = SaveFailure(error: error) { [weak self] in
                     self?.toggleNotification(id: id)
                 }
             }
