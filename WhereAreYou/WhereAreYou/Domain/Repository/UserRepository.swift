@@ -26,4 +26,7 @@ protocol UserRepository {
         isNotificationEnabled: Bool?
     ) async throws -> User
 
+    /// 약속 하나의 알림 설정만 바꾼다. 나간 약속의 값은 서버(leaveAppointment)가 지운다
+    func updateAppointmentNotification(userID: String, appointmentID: String, isEnabled: Bool) async throws
+
 }
