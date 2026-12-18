@@ -15,6 +15,11 @@ final class AppointmentNotificationCard: AppointmentCardBase {
 
     var onNotificationToggle: ((Bool) -> Void)?
 
+    var isNotificationToggleEnabled: Bool {
+        get { notificationSwitch.isEnabled }
+        set { notificationSwitch.isEnabled = newValue }
+    }
+
     private let notificationSwitch: UISwitch = {
         let toggle = UISwitch()
         toggle.onTintColor = .blue2

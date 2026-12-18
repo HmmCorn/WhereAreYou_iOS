@@ -13,6 +13,7 @@ final class AppointmentNotificationListViewController: UIViewController {
     private static let cardSpacing: CGFloat = 16
 
     private let items: AnyPublisher<[AppointmentListItem], Never>
+    private let savingIDs: AnyPublisher<Set<String>, Never>
     private let onToggle: (String) -> Void
     private var cancellables = Set<AnyCancellable>()
 
@@ -35,15 +36,21 @@ final class AppointmentNotificationListViewController: UIViewController {
         return label
     }()
 
-    /// items는 저장 실패로 되돌아간 값도 다시 보내므로 바뀔 때마다 카드를 다시 그린다
-    init(items: AnyPublisher<[AppointmentListItem], Never>, onToggle: @escaping (String) -> Void) {
+    /// items는 저장 실패로 되돌아간 값도 다시 보내므로 바뀔 때마다 카드를 다시 그린다.
+    /// savingIDs에 있는 약속은 저장이 끝날 때까지 스위치를 비활성화한다
+    init(
+        items: AnyPublisher<[AppointmentListItem], Never>,
+        savingIDs: AnyPublisher<Set<String>, Never>,
+        onToggle: @escaping (String) -> Void
+    ) {
         self.items = items
+        self.savingIDs = savingIDs
         self.onToggle = onToggle
         super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented — use init(items:onToggle:)")
+        fatalError("init(coder:) has not been implemented — use init(items:savingIDs:onToggle:)")
     }
 
     override func viewDidLoad() {
@@ -86,15 +93,15 @@ final class AppointmentNotificationListViewController: UIViewController {
     }
 
     private func bindItems() {
-        items
+        items.combineLatest(savingIDs)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] items in
-                self?.reloadCards(items: items)
+            .sink { [weak self] items, savingIDs in
+                self?.reloadCards(items: items, savingIDs: savingIDs)
             }
             .store(in: &cancellables)
     }
 
-    private func reloadCards(items: [AppointmentListItem]) {
+    private func reloadCards(items: [AppointmentListItem], savingIDs: Set<String>) {
         contentStack.arrangedSubviews.forEach {
             contentStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -103,11 +110,12 @@ final class AppointmentNotificationListViewController: UIViewController {
         emptyLabel.isHidden = !items.isEmpty
         scrollView.isHidden = items.isEmpty
 
-        items.forEach { addCard(for: $0) }
+        items.forEach { addCard(for: $0, isSaving: savingIDs.contains($0.id)) }
     }
 
-    private func addCard(for item: AppointmentListItem) {
+    private func addCard(for item: AppointmentListItem, isSaving: Bool) {
         let card = AppointmentNotificationCard(item: item)
+        card.isNotificationToggleEnabled = !isSaving
         card.onNotificationToggle = { [weak self] _ in
             self?.onToggle(item.id)
         }

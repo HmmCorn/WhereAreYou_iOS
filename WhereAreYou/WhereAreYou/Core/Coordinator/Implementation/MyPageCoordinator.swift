@@ -67,9 +67,10 @@ final class MyPageCoordinator: NavigationCoordinator, MyPageCoordinating {
 
     func showAppointmentNotificationList(
         items: AnyPublisher<[AppointmentListItem], Never>,
+        savingIDs: AnyPublisher<Set<String>, Never>,
         onToggle: @escaping (String) -> Void
     ) {
-        push(AppointmentNotificationListViewController(items: items, onToggle: onToggle))
+        push(AppointmentNotificationListViewController(items: items, savingIDs: savingIDs, onToggle: onToggle))
     }
 
 }

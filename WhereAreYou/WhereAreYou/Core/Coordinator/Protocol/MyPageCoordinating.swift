@@ -23,6 +23,7 @@ protocol MyPageCoordinating: AnyObject {
     func showLocationPermission()
     func showAppointmentNotificationList(
         items: AnyPublisher<[AppointmentListItem], Never>,
+        savingIDs: AnyPublisher<Set<String>, Never>,
         onToggle: @escaping (String) -> Void
     )
     func signOut()

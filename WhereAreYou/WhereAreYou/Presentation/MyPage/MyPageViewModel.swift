@@ -26,6 +26,8 @@ final class MyPageViewModel {
 
     @Published private(set) var appointmentNotifications: [AppointmentListItem] = []
     @Published private(set) var appointmentNotificationSaveFailure: SaveFailure?
+    /// 알림 저장 중인 약속 — 저장이 끝나기 전엔 다시 바꾸지 않고(화면은 스위치를 비활성화), 조회 결과로 덮어쓰지 않는다
+    @Published private(set) var savingNotificationIDs: Set<String> = []
     @Published private(set) var locationPermissionState: LocationPermissionState
     @Published private(set) var liveActivityPermissionState: LiveActivityPermissionState
     @Published private(set) var signOutResult: Result<Void, Error>?
@@ -47,8 +49,6 @@ final class MyPageViewModel {
     private var pendingProfileSaveCount = 0
     /// 진행 중인 저장들 사이에서 마지막으로 난 실패 — 모두 끝난 뒤 한 번만 알린다
     private var pendingProfileSaveFailure: ProfileSaveFailure?
-    /// 알림 저장 중인 약속 — 저장이 끝나기 전엔 다시 바꾸지 않고, 조회 결과로 덮어쓰지 않는다
-    private var savingNotificationIDs: Set<String> = []
 
     init(
         fetchMyUserUseCase: FetchMyUserUseCase,
@@ -239,12 +239,9 @@ struct ProfileSaveFailure {
 extension MyPageViewModel {
 
     func toggleNotification(id: String) {
-        guard let item = appointmentNotifications.first(where: { $0.id == id }) else { return }
-        guard savingNotificationIDs.insert(id).inserted else {
-            // 저장 중이라 바꾸지 않았으므로 스위치가 화면 값으로 돌아가도록 목록을 다시 보낸다
-            appointmentNotifications = appointmentNotifications
-            return
-        }
+        guard let item = appointmentNotifications.first(where: { $0.id == id }),
+              savingNotificationIDs.insert(id).inserted
+        else { return }
         let isEnabled = !item.isNotificationEnabled
         setAppointmentNotification(isEnabled, id: id)
 

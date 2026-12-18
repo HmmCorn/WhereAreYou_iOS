@@ -370,6 +370,7 @@ final class MyPageViewController: UIViewController {
     private func presentAppointmentNotificationList() {
         coordinator?.showAppointmentNotificationList(
             items: viewModel.$appointmentNotifications.eraseToAnyPublisher(),
+            savingIDs: viewModel.$savingNotificationIDs.eraseToAnyPublisher(),
             onToggle: { [weak self] id in self?.viewModel.toggleNotification(id: id) }
         )
     }
