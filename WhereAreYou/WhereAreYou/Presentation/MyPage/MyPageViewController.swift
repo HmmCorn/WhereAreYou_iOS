@@ -277,6 +277,19 @@ final class MyPageViewController: UIViewController {
             }
             .store(in: &cancellables)
 
+        // 약속별 알림 화면이 위에 있어도 보이도록 내비게이션 컨트롤러에서 띄운다
+        viewModel.$appointmentNotificationSaveFailure
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] failure in
+                guard let self else { return }
+                (navigationController ?? self).present(
+                    UIAlertController.appointmentNotificationSaveFailureAlert(failure),
+                    animated: true
+                )
+            }
+            .store(in: &cancellables)
+
         viewModel.$locationPermissionState
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
@@ -367,7 +380,7 @@ final class MyPageViewController: UIViewController {
 
     private func presentAppointmentNotificationList() {
         coordinator?.showAppointmentNotificationList(
-            fetchItems: { [weak self] in self?.viewModel.appointmentNotifications ?? [] },
+            items: viewModel.$appointmentNotifications.eraseToAnyPublisher(),
             onToggle: { [weak self] id in self?.viewModel.toggleNotification(id: id) }
         )
     }

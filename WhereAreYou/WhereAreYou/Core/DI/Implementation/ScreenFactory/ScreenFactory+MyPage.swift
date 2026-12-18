@@ -22,6 +22,10 @@ extension ScreenFactory {
             fetchMyAppointmentsUseCase: FetchMyAppointmentsUseCase(
                 repository: container.resolve(AppointmentRepository.self)
             ),
+            updateAppointmentNotificationUseCase: UpdateAppointmentNotificationUseCase(
+                authRepository: authRepository,
+                userRepository: userRepository
+            ),
             observeLocationPermissionUseCase: ObserveLocationPermissionUseCase(
                 repository: container.resolve(LocationPermissionRepository.self)
             ),

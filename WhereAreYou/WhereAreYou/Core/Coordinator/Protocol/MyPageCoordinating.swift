@@ -5,6 +5,7 @@
 //  Created by 김성훈 on 9/3/26.
 //
 
+import Combine
 import Foundation
 
 /// MyPageViewController가 필요로 하는 화면전환만 선언한 프로토콜
@@ -21,7 +22,7 @@ protocol MyPageCoordinating: AnyObject {
     )
     func showLocationPermission()
     func showAppointmentNotificationList(
-        fetchItems: @escaping () -> [AppointmentListItem],
+        items: AnyPublisher<[AppointmentListItem], Never>,
         onToggle: @escaping (String) -> Void
     )
     func signOut()

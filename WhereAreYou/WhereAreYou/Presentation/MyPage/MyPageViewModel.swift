@@ -13,6 +13,7 @@ import Foundation
 //         (수정은 화면에 먼저 반영하고, 진행 중인 저장이 모두 끝나면 서버 값으로 맞춘다.
 //          그사이 실패가 있었으면 서버 값을 다시 읽어 맞춘 뒤 profileSaveFailure를 발행)
 //       - appointmentNotifications: 약속별 알림 화면에서 쓸 약속 목록
+//         (바꾸면 화면에 먼저 반영하고 저장하며, 실패하면 되돌린 뒤 appointmentNotificationSaveFailure를 발행)
 //       - locationPermissionState: 위치 권한 상태를 표시용 타입으로 변환해 발행
 //         (실제 CoreLocation 접근은 Data 계층이 담당하며, ObserveLocationPermissionUseCase를 통해 전달받음)
 //       - liveActivityPermissionState: 실시간 현황 허용 상태를 표시용 타입으로 변환해 발행
@@ -24,6 +25,7 @@ final class MyPageViewModel {
     @Published private(set) var profileSaveFailure: ProfileSaveFailure?
 
     @Published private(set) var appointmentNotifications: [AppointmentListItem] = []
+    @Published private(set) var appointmentNotificationSaveFailure: AppointmentNotificationSaveFailure?
     @Published private(set) var locationPermissionState: LocationPermissionState
     @Published private(set) var liveActivityPermissionState: LiveActivityPermissionState
     @Published private(set) var signOutResult: Result<Void, Error>?
@@ -31,6 +33,7 @@ final class MyPageViewModel {
     private let fetchMyUserUseCase: FetchMyUserUseCase
     private let updateMyUserUseCase: UpdateMyUserUseCase
     private let fetchMyAppointmentsUseCase: FetchMyAppointmentsUseCase
+    private let updateAppointmentNotificationUseCase: UpdateAppointmentNotificationUseCase
     private let observeLocationPermissionUseCase: ObserveLocationPermissionUseCase
     private let observeLiveActivityPermissionUseCase: ObserveLiveActivityPermissionUseCase
     private let signOutUseCase: SignOutUseCase
@@ -44,11 +47,14 @@ final class MyPageViewModel {
     private var pendingProfileSaveCount = 0
     /// 진행 중인 저장들 사이에서 마지막으로 난 실패 — 모두 끝난 뒤 한 번만 알린다
     private var pendingProfileSaveFailure: ProfileSaveFailure?
+    /// 알림 저장 중인 약속 — 저장이 끝나기 전엔 다시 바꾸지 않고, 조회 결과로 덮어쓰지 않는다
+    private var savingNotificationIDs: Set<String> = []
 
     init(
         fetchMyUserUseCase: FetchMyUserUseCase,
         updateMyUserUseCase: UpdateMyUserUseCase,
         fetchMyAppointmentsUseCase: FetchMyAppointmentsUseCase,
+        updateAppointmentNotificationUseCase: UpdateAppointmentNotificationUseCase,
         observeLocationPermissionUseCase: ObserveLocationPermissionUseCase,
         observeLiveActivityPermissionUseCase: ObserveLiveActivityPermissionUseCase,
         signOutUseCase: SignOutUseCase
@@ -56,6 +62,7 @@ final class MyPageViewModel {
         self.fetchMyUserUseCase = fetchMyUserUseCase
         self.updateMyUserUseCase = updateMyUserUseCase
         self.fetchMyAppointmentsUseCase = fetchMyAppointmentsUseCase
+        self.updateAppointmentNotificationUseCase = updateAppointmentNotificationUseCase
         self.observeLocationPermissionUseCase = observeLocationPermissionUseCase
         self.observeLiveActivityPermissionUseCase = observeLiveActivityPermissionUseCase
         self.signOutUseCase = signOutUseCase
@@ -231,32 +238,50 @@ struct ProfileSaveFailure {
 extension MyPageViewModel {
 
     func toggleNotification(id: String) {
-        guard let index = appointmentNotifications.firstIndex(where: { $0.id == id }) else { return }
-        let item = appointmentNotifications[index]
-        appointmentNotifications[index] = AppointmentListItem(
-            id: item.id,
-            title: item.title,
-            participantCount: item.participantCount,
-            location: item.location,
-            date: item.date,
-            isNotificationEnabled: !item.isNotificationEnabled
-        )
+        guard let item = appointmentNotifications.first(where: { $0.id == id }) else { return }
+        guard savingNotificationIDs.insert(id).inserted else {
+            // 저장 중이라 바꾸지 않았으므로 스위치가 화면 값으로 돌아가도록 목록을 다시 보낸다
+            appointmentNotifications = appointmentNotifications
+            return
+        }
+        let isEnabled = !item.isNotificationEnabled
+        setAppointmentNotification(isEnabled, id: id)
+
+        Task { @MainActor in
+            defer { savingNotificationIDs.remove(id) }
+            do {
+                try await updateAppointmentNotificationUseCase.execute(appointmentID: id, isEnabled: isEnabled)
+            } catch {
+                setAppointmentNotification(!isEnabled, id: id)
+                appointmentNotificationSaveFailure = AppointmentNotificationSaveFailure(error: error) { [weak self] in
+                    self?.toggleNotification(id: id)
+                }
+            }
+        }
     }
 
     /// 알림 행의 개수 표시에만 쓰여 실패해도 알럿 없이 이전 목록을 유지한다
     func loadAppointmentNotifications() {
         Task { @MainActor in
-            guard let appointments = try? await fetchMyAppointmentsUseCase.execute(from: Date(), to: nil) else {
-                return
-            }
-            // TODO: 약속 알림 연동 시 users.appointmentsNotification 값으로 교체
-            appointmentNotifications = appointments.map { appointment in
-                AppointmentListItem(
+            async let appointments = fetchMyAppointmentsUseCase.execute(from: Date(), to: nil)
+            async let user = fetchMyUserUseCase.execute()
+            guard let (loadedAppointments, me) = try? await (appointments, user) else { return }
+
+            appointmentNotifications = loadedAppointments.map { appointment in
+                let currentValue = appointmentNotifications.first { $0.id == appointment.id }?.isNotificationEnabled
+                return AppointmentListItem(
                     appointment: appointment,
-                    isNotificationEnabled: appointmentNotifications.first { $0.id == appointment.id }?.isNotificationEnabled ?? true
+                    isNotificationEnabled: savingNotificationIDs.contains(appointment.id)
+                        ? currentValue ?? true
+                        : me.isAppointmentNotificationEnabled(appointmentID: appointment.id)
                 )
             }
         }
+    }
+
+    private func setAppointmentNotification(_ isEnabled: Bool, id: String) {
+        guard let index = appointmentNotifications.firstIndex(where: { $0.id == id }) else { return }
+        appointmentNotifications[index] = appointmentNotifications[index].with(isNotificationEnabled: isEnabled)
     }
 
 }

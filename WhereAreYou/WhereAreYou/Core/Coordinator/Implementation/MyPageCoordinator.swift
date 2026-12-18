@@ -5,6 +5,7 @@
 //  Created by 김성훈 on 9/3/26.
 //
 
+import Combine
 import UIKit
 
 final class MyPageCoordinator: NavigationCoordinator, MyPageCoordinating {
@@ -65,10 +66,10 @@ final class MyPageCoordinator: NavigationCoordinator, MyPageCoordinating {
     // MARK: - Appointment Notification List
 
     func showAppointmentNotificationList(
-        fetchItems: @escaping () -> [AppointmentListItem],
+        items: AnyPublisher<[AppointmentListItem], Never>,
         onToggle: @escaping (String) -> Void
     ) {
-        push(AppointmentNotificationListViewController(fetchItems: fetchItems, onToggle: onToggle))
+        push(AppointmentNotificationListViewController(items: items, onToggle: onToggle))
     }
 
 }
