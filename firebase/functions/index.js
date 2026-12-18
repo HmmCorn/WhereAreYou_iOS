@@ -11,7 +11,7 @@ const {randomInt} = require("node:crypto");
 const {setGlobalOptions} = require("firebase-functions");
 const {onCall, HttpsError} = require("firebase-functions/https");
 const {initializeApp} = require("firebase-admin/app");
-const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
+const {getFirestore, FieldPath, FieldValue, Timestamp} = require("firebase-admin/firestore");
 
 initializeApp();
 const db = getFirestore();
@@ -25,6 +25,7 @@ const CODE_LENGTH = 6;
 const CODE_MAX_ATTEMPTS = 5;
 const appointments = () => db.collection("appointments");
 const appointmentCodes = () => db.collection("appointmentCodes");
+const users = () => db.collection("users");
 const NAME_MAX_LENGTH = 30;
 // Firestore gRPC 상태 코드 NOT_FOUND
 const FIRESTORE_NOT_FOUND = 5;
@@ -98,9 +99,17 @@ exports.leaveAppointment = onCall(async (request) => {
   }
 
   const appointmentRef = appointments().doc(appointmentID);
+  const userRef = users().doc(userID);
   // 두 사람이 동시에 나가도 마지막 한 명을 정확히 판단하도록 트랜잭션으로 처리한다
   const isEmptied = await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(appointmentRef);
+    const userSnapshot = await transaction.get(userRef);
+
+    // 나간 약속의 알림 설정은 더 쓰지 않으므로 지운다 — 이미 나간 상태로 다시 불려도 남은 키를 정리한다
+    if (userSnapshot.exists) {
+      transaction.update(userRef, new FieldPath("appointmentsNotification", appointmentID), FieldValue.delete());
+    }
+
     if (!snapshot.exists) return false;
 
     const participantIDs = snapshot.get("participantIDs") ?? [];
