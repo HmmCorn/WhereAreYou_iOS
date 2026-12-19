@@ -98,19 +98,18 @@ final class AppCoordinator: Coordinator {
             self?.switchToLogin()
         }
         coordinator.start()
-
-        UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
-            self.window.rootViewController = coordinator.tabBarController
-        }
+        transition(to: coordinator.tabBarController)
         registerNotificationIfAuthorized()
     }
 
     private func switchToLogin() {
         tabBarCoordinator = nil
-        let loginViewController = makeLoginViewController()
+        transition(to: makeLoginViewController())
+    }
 
+    private func transition(to viewController: UIViewController) {
         UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
-            self.window.rootViewController = loginViewController
+            self.window.rootViewController = viewController
         }
     }
 
