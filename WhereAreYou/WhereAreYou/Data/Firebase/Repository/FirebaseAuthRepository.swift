@@ -15,6 +15,10 @@ final class FirebaseAuthRepository: AuthRepository {
         Auth.auth().currentUser?.uid
     }
 
+    var suggestedNickname: String? {
+        Auth.auth().currentUser?.displayName
+    }
+
     func signIn(idToken: String, nonce: String) async throws -> String {
         let credential = OAuthProvider.appleCredential(
             withIDToken: idToken,
@@ -24,6 +28,19 @@ final class FirebaseAuthRepository: AuthRepository {
         do {
             let authResult = try await Auth.auth().signIn(with: credential)
             return authResult.user.uid
+        } catch {
+            throw FirebaseErrorMapper.map(error)
+        }
+    }
+
+    func saveSuggestedNickname(_ nickname: String) async throws {
+        guard let user = Auth.auth().currentUser else {
+            throw AppError.notAuthenticated
+        }
+        let request = user.createProfileChangeRequest()
+        request.displayName = nickname
+        do {
+            try await request.commitChanges()
         } catch {
             throw FirebaseErrorMapper.map(error)
         }
