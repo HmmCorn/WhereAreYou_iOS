@@ -8,6 +8,7 @@
 protocol AppScreenFactory: AnyObject {
 
     func makeLoginViewController() -> LoginViewController
+    func makeNicknameInputViewController(suggestedNickname: String?) -> NicknameInputViewController
 
 }
 

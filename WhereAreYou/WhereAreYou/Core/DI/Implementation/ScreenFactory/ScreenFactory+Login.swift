@@ -20,4 +20,15 @@ extension ScreenFactory {
         return LoginViewController(viewModel: viewModel)
     }
 
+    func makeNicknameInputViewController(suggestedNickname: String?) -> NicknameInputViewController {
+        let authRepository: AuthRepository = container.resolve()
+        let userRepository: UserRepository = container.resolve()
+        let useCase = CreateMyUserUseCase(
+            authRepository: authRepository,
+            userRepository: userRepository
+        )
+        let viewModel = NicknameInputViewModel(suggestedNickname: suggestedNickname, createMyUserUseCase: useCase)
+        return NicknameInputViewController(viewModel: viewModel)
+    }
+
 }
