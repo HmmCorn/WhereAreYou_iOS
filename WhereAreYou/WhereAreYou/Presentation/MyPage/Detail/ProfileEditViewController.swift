@@ -221,10 +221,9 @@ final class ProfileEditViewController: UIViewController {
     }
 
     private func saveProfile() {
-        let trimmedNickname = nicknameField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !trimmedNickname.isEmpty else { return }
+        guard let nickname = nicknameField.text?.validNickname else { return }
 
-        onProfileSaved?(trimmedNickname, selectedImageName)
+        onProfileSaved?(nickname, selectedImageName)
         navigationController?.popViewController(animated: true)
     }
 

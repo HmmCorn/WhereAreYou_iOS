@@ -12,7 +12,7 @@ import Combine
 @MainActor
 final class LoginViewModel {
 
-    @Published private(set) var loginResult: Result<User, AppError>?
+    @Published private(set) var loginResult: Result<SignInResult, AppError>?
     @Published private(set) var isSigningIn = false
 
     private let signInUseCase: SignInUseCase
@@ -30,8 +30,7 @@ final class LoginViewModel {
         Task {
             defer { isSigningIn = false }
             do {
-                let user = try await signInUseCase.execute()
-                loginResult = .success(user)
+                loginResult = .success(try await signInUseCase.execute())
             } catch is SignInError {
                 return
             } catch let error as AppError {

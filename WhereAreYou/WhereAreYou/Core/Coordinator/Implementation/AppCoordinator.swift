@@ -8,7 +8,7 @@
 import UIKit
 import UserNotifications
 
-/// 로그인 화면 표시, 로그인 성공 시 탭바로 전환 등 앱 최상위 화면전환을 담당
+/// 로그인 화면 표시, 신규 가입 시 닉네임 입력 화면을 거쳐 탭바로 전환 등 앱 최상위 화면전환을 담당
 final class AppCoordinator: Coordinator {
 
     private let window: UIWindow
@@ -98,19 +98,26 @@ final class AppCoordinator: Coordinator {
             self?.switchToLogin()
         }
         coordinator.start()
-
-        UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
-            self.window.rootViewController = coordinator.tabBarController
-        }
+        transition(to: coordinator.tabBarController)
         registerNotificationIfAuthorized()
     }
 
     private func switchToLogin() {
         tabBarCoordinator = nil
-        let loginViewController = makeLoginViewController()
+        transition(to: makeLoginViewController())
+    }
 
+    private func switchToNicknameInput(suggestedNickname: String?) {
+        let viewController = screenFactory.makeNicknameInputViewController(suggestedNickname: suggestedNickname)
+        viewController.onUserCreated = { [weak self] _ in
+            self?.switchToHome()
+        }
+        transition(to: viewController)
+    }
+
+    private func transition(to viewController: UIViewController) {
         UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve) {
-            self.window.rootViewController = loginViewController
+            self.window.rootViewController = viewController
         }
     }
 
@@ -150,6 +157,9 @@ final class AppCoordinator: Coordinator {
         let loginViewController = screenFactory.makeLoginViewController()
         loginViewController.onLoginSuccess = { [weak self] _ in
             self?.switchToHome()
+        }
+        loginViewController.onNicknameRequired = { [weak self] suggestedNickname in
+            self?.switchToNicknameInput(suggestedNickname: suggestedNickname)
         }
         return loginViewController
     }

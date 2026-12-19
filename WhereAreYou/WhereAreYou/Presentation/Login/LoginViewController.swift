@@ -14,6 +14,7 @@ final class LoginViewController: UIViewController {
     // MARK: - Properties
 
     var onLoginSuccess: ((User) -> Void)?
+    var onNicknameRequired: ((_ suggestedNickname: String?) -> Void)?
 
     private let viewModel: LoginViewModel
     private var cancellables = Set<AnyCancellable>()
@@ -132,8 +133,10 @@ final class LoginViewController: UIViewController {
             .compactMap { $0 }
             .sink { [weak self] result in
                 switch result {
-                case .success(let user):
+                case .success(.existingUser(let user)):
                     self?.onLoginSuccess?(user)
+                case .success(.newUser(let suggestedNickname)):
+                    self?.onNicknameRequired?(suggestedNickname)
                 case .failure(let error):
                     self?.showLoginError(error)
                 }
